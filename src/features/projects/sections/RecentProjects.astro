@@ -6,14 +6,18 @@ import LinkButton from "@/components/ui/LinkButton.astro";
 
 const projects = await getPublishedEntries("projects");
 const recentProjects = projects.slice(0, 4);
+const hasCaseStudies = projects.some((project) => project.data.caseStudyURL);
 ---
 
 <section id="projects">
   <div class="flex items-center justify-between">
     <SectionHeading label="Proyectos" class="mb-0" />
-    <LinkButton href="/projects" variant="link">
-      Ver proyectos documentados
-    </LinkButton>
+
+    {hasCaseStudies && (
+      <LinkButton href="/projects" variant="link">
+        Ver proyectos documentados
+      </LinkButton>
+    )}
   </div>
 
   <div>
