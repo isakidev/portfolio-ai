@@ -47,7 +47,10 @@ export default defineConfig({
       theme: "default",
     }),
     expressiveCode({
-      themes: ["vitesse-dark"],
+      themes: ["vitesse-light", "vitesse-dark"],
+      useDarkModeMediaQuery: false,
+      themeCssSelector: (theme) =>
+        theme.type === "dark" ? ".dark" : ":root:not(.dark)",
     }),
   ],
 
