@@ -30,8 +30,9 @@ const visibleHeadings = headings.filter(
         {visibleHeadings.map(({ depth, slug, text }) => (
           <li class:list={[depth === 3 && "pl-3"]}>
             <a
+              data-toc-link
               href={`#${slug}`}
-              class="table-of-contents__link block py-0.5 text-muted-foreground no-underline transition-colors duration-200"
+              class="block py-0.5 text-muted-foreground no-underline transition-colors duration-200"
             >
               {text}
             </a>
@@ -47,12 +48,89 @@ const visibleHeadings = headings.filter(
     display: none;
   }
 
-  .table-of-contents__link:hover,
-  :global(.toc-active) {
-    color: var(--color-accent);
-  }
-
-  :global(.toc-active) {
-    font-weight: 600;
+  [data-toc-link].active {
+    color: var(--color-primary);
   }
 </style>
+
+<script>
+  const HEADER_OFFSET = 120;
+  let cleanup: (() => void) | undefined;
+
+  function initTableOfContents() {
+    cleanup?.();
+
+    const links = Array.from(
+      document.querySelectorAll<HTMLAnchorElement>("[data-toc-link]"),
+    );
+    if (links.length === 0) return;
+
+    const items = links
+      .map((link) => {
+        const id = decodeURIComponent(link.hash.slice(1));
+        const heading = document.getElementById(id);
+        return heading instanceof HTMLElement ? { link, heading } : null;
+      })
+      .filter(
+        (item): item is { link: HTMLAnchorElement; heading: HTMLElement } =>
+          item !== null,
+      );
+
+    if (items.length === 0) return;
+
+    let activeId = "";
+    let frame = 0;
+
+    const getActiveId = () => {
+      let nextId = items[0].heading.id;
+
+      for (const { heading } of items) {
+        if (heading.getBoundingClientRect().top <= HEADER_OFFSET) {
+          nextId = heading.id;
+        } else {
+          break;
+        }
+      }
+
+      return nextId;
+    };
+
+    const setActive = (id: string) => {
+      if (id === activeId) return;
+      activeId = id;
+
+      for (const { link, heading } of items) {
+        const isActive = heading.id === id;
+        link.classList.toggle("active", isActive);
+
+        if (isActive) {
+          link.setAttribute("aria-current", "true");
+        } else {
+          link.removeAttribute("aria-current");
+        }
+      }
+    };
+
+    const updateActiveLink = () => {
+      frame = 0;
+      setActive(getActiveId());
+    };
+
+    const onScrollOrResize = () => {
+      if (frame !== 0) return;
+      frame = window.requestAnimationFrame(updateActiveLink);
+    };
+
+    updateActiveLink();
+    document.addEventListener("scroll", onScrollOrResize, { passive: true });
+    window.addEventListener("resize", onScrollOrResize);
+
+    cleanup = () => {
+      document.removeEventListener("scroll", onScrollOrResize);
+      window.removeEventListener("resize", onScrollOrResize);
+      if (frame !== 0) window.cancelAnimationFrame(frame);
+    };
+  }
+
+  document.addEventListener("astro:page-load", initTableOfContents);
+</script>
