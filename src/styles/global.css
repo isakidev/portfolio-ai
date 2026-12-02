@@ -94,3 +94,15 @@ html {
 html.dark svg[id^="mermaid"] {
 	filter: invert(1) hue-rotate(180deg);
 }
+
+pre[class^="mermaid"] {
+  background: transparent !important;
+}
+
+/* --------------------------------
+   Expressive Code styles
+--------------------------------- */
+
+.expressive-code:has(+ .expressive-code) {
+  padding-bottom: 20px;
+}
