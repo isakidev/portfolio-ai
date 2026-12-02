@@ -3,6 +3,7 @@ export const formatDate = (date: Date) => {
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: "UTC",
   }).format(date);
 };
 
