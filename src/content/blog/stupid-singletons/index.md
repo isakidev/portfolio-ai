@@ -1,133 +1,115 @@
 ---
-title: "STUPID - S: Amor y odio por los Singletons"
-description: "Descubre por qué los Singletons, aunque parecen una buena idea, son considerados una mala práctica en el código limpio"
-date: 2026-02-01
-tags:
-  [
-    "patrones-de-diseño",
-    "code-smell",
-    "arquitectura",
-    "typescript",
-    "inversion-de-dependencias",
-    "clean-code",
-    "singleton",
-  ]
+title: "STUPID - Singleton"
+description: "Conoce por qué el uso indiscriminado de Singletons puede generar dependencias ocultas, acoplamiento global y dificultar las pruebas."
+date: 2026-12-02
+tags: ["anti-patron", "code-smell", "clean-code"]
 draft: false
 ---
 
-## 🤔 ¿Qué es eso de STUPID?
+## Introducción
 
-STUPID es un acrónimo que enumera malas prácticas, comúnmente llamadas "code smells", en el desarrollo de software. Hoy voy a hablar de la **S**: **Singletons**.
+Un **Singleton** es un patrón que garantiza que una clase tenga una única instancia durante la ejecución de una aplicación y expone un punto global para acceder a ella.
 
-## 🎭 ¿Qué es un Singleton?
+Dentro del acrónimo **STUPID**, la **S** hace referencia a este anti-patrón cuando se utiliza de forma indiscriminada. El problema no es la existencia de una instancia única, sino el acceso global que permite a cualquier parte del sistema obtenerla sin declarar explícitamente la dependencia.
 
-Un Singleton es una clase que solo puede tener una única instancia en toda tu aplicación. Siempre que pides una instancia, te devuelve la misma.
+## ¿Cómo identificarlo?
 
-```ts title="logger.ts"
+Algunas señales comunes para reconocer este anti-patrón son:
+
+- Llamadas repetidas a `getInstance()` desde distintas clases o módulos.
+- Clases que crean o buscan sus propias dependencias en lugar de recibirlas.
+- Dificultad para entender qué dependencias necesita una clase sin leer su implementación.
+- Estado compartido que afecta el comportamiento de módulos no relacionados.
+- Pruebas que fallan o se vuelven frágiles porque el estado persiste entre casos.
+
+## ¿Por qué es un problema?
+
+El uso indiscriminado de Singletons genera varios problemas en el desarrollo:
+
+- **Dependencias ocultas:** la API de la clase no muestra qué necesita realmente para funcionar.
+- **Acoplamiento global:** cualquier cambio en la instancia compartida puede afectar a múltiples partes del sistema.
+- **Dificultad para testear:** es complicado reemplazar la instancia por un mock o reiniciar el estado entre pruebas.
+- **Menor flexibilidad:** cambiar la implementación, configuración o ciclo de vida del objeto se vuelve más costoso.
+- **Violación de principios de diseño:** suele mezclar responsabilidades y depender de implementaciones concretas.
+
+## Ejemplo práctico
+
+### 1. Implementación problemática
+
+En este ejemplo, `UserService` obtiene el logger directamente desde el Singleton.
+
+```typescript title="logger.ts"
 class Logger {
   private static instance: Logger;
+  private logs: string[] = [];
 
   static getInstance(): Logger {
     if (!Logger.instance) {
       Logger.instance = new Logger();
     }
+
     return Logger.instance;
   }
-}
-```
 
-## 💔 Desventajas principales
+  log(message: string): void {
+    this.logs.push(message);
+    console.log(message);
+  }
 
-### 1. Dependencias ocultas
-
-```ts title="user.service.ts"
-class UserService {
-  createUser(name: string) {
-    Logger.getInstance().log(`Creating user: ${name}`); // Where does Logger come from?
+  getLogs(): string[] {
+    return this.logs;
   }
 }
 ```
 
-No puedes ver las dependencias en el constructor. Tienes que leer todo el código para saber qué necesita la clase.
-
-### 2. Acoplamiento global
-
-```ts title="main.ts"
-// Module A
-Logger.getInstance().setLevel("debug");
-
-// Module B (affected)
-Logger.getInstance().log("This message changes depending on Module A");
+```typescript title="user.service.ts"
+class UserService {
+  createUser(name: string): void {
+    Logger.getInstance().log(`Creating user: ${name}`);
+  }
+}
 ```
 
-Un cambio en un lugar afecta a toda la aplicación.
-
-### 3. Pruebas imposibles
-
-```ts title="user.service.test.ts"
+```typescript title="user.service.test.ts"
 test("UserService create user", () => {
   const service = new UserService();
 
-  // ❌ You cannot mock the Logger
-  // ❌ You cannot reset the state between tests
-  // ❌ One test affects other tests
-
   service.createUser("John Doe");
 
-  // How do you verify that the log was called?
   expect(Logger.getInstance().getLogs()).toContain("Creating user: John Doe");
 });
-
-test("Another test", () => {
-  // ❌ The logs from previous test are still here
-  const service = new UserService();
-  service.createUser("Jane Doe");
-});
 ```
 
-### 4. Concurrencia y estado compartido
+### 2. ¿Qué problemas presenta?
 
-```ts
-// Thread 1
-Logger.getInstance().log("User 1 created");
+Este código presenta varios problemas:
 
-// Thread 2
-Logger.getInstance().log("User 2 created");
+- `UserService` depende de `Logger`, pero esa dependencia no aparece en su constructor.
+- Cualquier módulo puede modificar o depender del estado global del logger.
+- La prueba depende de la instancia real y puede verse afectada por logs generados en otros tests.
+- Si se necesita un logger diferente en desarrollo, pruebas o producción, el cambio es más difícil de controlar.
 
-// Unpredictable outcome
-console.log(Logger.getInstance().getLogs());
-// ["User 1 created", "User 2 created"] or in reverse order
-```
+## ¿Cómo evitarlo?
 
-### 5. Configuración difícil
+La alternativa más habitual es usar **inyección de dependencias**. En lugar de que la clase busque su dependencia, la recibe explícitamente.
 
-- ¿Cómo configuro diferentes instancias en development vs production?
-- ¿Cómo uso una base de datos de pruebas?
-- ¿Cómo cambio el logger para un componente específico?
-
-Con Singleton, esto se vuelve complicado.
-
-### 6. Violación de principios SOLID
-
-- **S**ingle Responsibility: mezcla creación y uso de la dependencia
-- **D**ependency Inversion: Depende de la implementación, no de abstracciones
-
-## 💡 La solución: Inyección de Dependencias
-
-```ts title="user.service.test.ts"
+```typescript title="logger.ts"
 interface Logger {
   log(message: string): void;
 }
+```
 
+```typescript title="user.service.ts"
 class UserService {
-  constructor(private logger: Logger) {} // ✅ Explicit dependency
+  constructor(private logger: Logger) {}
 
-  createUser(name: string) {
+  createUser(name: string): void {
     this.logger.log(`Creating user: ${name}`);
   }
 }
+```
 
-// Easy testing
+```typescript title="user.service.test.ts"
 test("UserService create user", () => {
   const mockLogger = { log: jest.fn() };
   const service = new UserService(mockLogger);
@@ -138,26 +120,23 @@ test("UserService create user", () => {
 });
 ```
 
-## 🤏 Aclaración importante
+Con este enfoque, la dependencia es visible, el acoplamiento se reduce y las pruebas pueden aislar el comportamiento fácilmente.
 
-Un Singleton garantiza que solo exista una única instancia de una clase, lo que en muchos casos es útil:
+## ¿Cuándo puede aparecer?
 
-- Conexión a base de datos
-- Logger avanzado
-- Caché
-- Inventario o managers en videojuegos
+Este anti-patrón suele aparecer en contextos como:
 
-El patrón Singleton no es malo por sí mismo. El problema aparece cuando cualquier clase puede agarrar la instancia sin avisar, creando acoplamiento global y dolores de cabeza al testear o mantener el código.
+- Cuando se necesita compartir rápidamente un recurso como logger, configuración o conexión.
+- En bases de código donde no existe una estrategia clara de gestión de dependencias.
+- Cuando se prioriza la comodidad de acceso global por sobre la claridad del diseño.
+- En aplicaciones que crecen y comienzan a reutilizar la misma instancia desde muchos módulos.
 
----
+## Lo que debes recordar
 
-## Conclusión
+- **Idea fundamental:** un Singleton garantiza una única instancia, pero no debería implicar acceso global indiscriminado.
+- **Problema principal:** genera dependencias ocultas, acoplamiento global y dificultades para testear.
+- **Alternativa recomendada:** declarar las dependencias explícitamente, preferiblemente mediante inyección de dependencias.
 
-El uso de Singleton puede generar problemas debido al **acceso global**, lo que provoca dependencias ocultas y un acoplamiento excesivo del código.
+## Referencias
 
-La solución es sencilla:
-
-- Evita que las clases busquen sus dependencias por sí mismas.
-- Pásalas explícitamente a través del constructor, preferiblemente creando las instancias en un punto central de la aplicación (el root).
-
-> **Deja que las clases reciban lo que necesitan, en lugar de ir a buscarlas por sí mismas.**
+- [Refactoring Guru - Singleton](https://refactoring.guru/design-patterns/singleton)
