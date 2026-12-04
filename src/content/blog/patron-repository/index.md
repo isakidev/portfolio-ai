@@ -58,11 +58,6 @@ flowchart TD
     B --> D["MockUserRepository"]
     C --> E["Base de datos"]
     D --> F["Memoria / Tests"]
-
-    style A fill:#64748b,color:#fff
-    style B fill:#1d4ed8,color:#fff
-    style E fill:#166534,color:#fff
-    style F fill:#166534,color:#fff
 ```
 
 ## Ejemplo práctico

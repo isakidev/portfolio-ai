@@ -91,12 +91,22 @@ html {
    Mermaid styles
 --------------------------------- */
 
+/* Dark mode */
 html.dark svg[id^="mermaid"] {
-	filter: invert(1) hue-rotate(180deg);
+  filter: invert(1) hue-rotate(180deg);
 }
 
-pre[class^="mermaid"] {
+pre.mermaid {
+  display: flex;
+  justify-content: center;
+  align-items: center;
   background: transparent !important;
+}
+
+pre.mermaid svg {
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
 }
 
 /* --------------------------------

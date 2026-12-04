@@ -65,9 +65,6 @@ flowchart TD
     E --> F["setRole()"]
     F --> G["build()"]
     G --> H["Usuario construido"]
-
-    style A fill:#64748b,color:#fff
-    style H fill:#166534,color:#fff
 ```
 
 ## Ejemplo práctico
