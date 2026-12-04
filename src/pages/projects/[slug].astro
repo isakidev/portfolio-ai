@@ -62,6 +62,18 @@ const readingTime = getReadingTime(project.body!);
       </aside>
 
       <article class="mb-8">
+        <LinkButton
+          size="sm"
+          variant="outline"
+          href="/projects"
+          class="w-fit group mb-6 inline xl:hidden"
+        >
+          <ArrowLeft
+            size={16}
+            class="group-hover:-translate-x-0.5 duration-200"
+          />
+          Volver a proyectos
+        </LinkButton>
         <header class="mb-8 border-b border-border pb-8">
           <h1 class="mb-4 text-3xl font-bold sm:text-4xl">
             {project.data.title}
