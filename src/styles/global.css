@@ -116,3 +116,34 @@ pre.mermaid svg {
 .expressive-code:has(+ .expressive-code) {
   padding-bottom: 20px;
 }
+
+/* --------------------------------
+   Prose table overflow
+--------------------------------- */
+
+.prose :where(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* --------------------------------
+   Prose inline code
+--------------------------------- */
+
+.prose :where(code):not(:where(pre code)) {
+  background-color: var(--color-secondary);
+  color: var(--color-primary);
+  border: 1px solid var(--color-border);
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  font-weight: 500;
+}
+
+.prose :where(code):not(:where(pre code))::before,
+.prose :where(code):not(:where(pre code))::after {
+  content: none;
+}

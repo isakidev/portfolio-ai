@@ -1,0 +1,16 @@
+---
+import LinkButton from "@components/ui/LinkButton.astro";
+
+const { href, ...props } = Astro.props;
+const isExternal = href?.startsWith("http://") || href?.startsWith("https://");
+---
+
+<LinkButton
+  class="text-base!"
+  href={href}
+  variant="link"
+  {...props}
+  external={isExternal}
+>
+  <slot />
+</LinkButton>
