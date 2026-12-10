@@ -10,11 +10,11 @@ import Badge from "@/components/Badge.astro";
 import BackToTop from "@/components/BackToTop.astro";
 import TableOfContents from "@/components/TableOfContents.astro";
 import LinkButton from "@/components/ui/LinkButton.astro";
+import MdxLink from "@/components/ui/MdxLink.astro";
 
 import { formatDate } from "@/utils/format-date";
 import { getReadingTime } from "@/utils/reading-time";
 import { absoluteUrl, buildPageTitle } from "@/utils/seo";
-import MdxLink from "@/components/ui/MdxLink.astro";
 
 export async function getStaticPaths() {
   const articles = await getCollection("blog", ({ data }) => !data.draft);
@@ -109,7 +109,6 @@ const readingTime = getReadingTime(article.body!);
         </header>
 
         <div class="prose max-w-none dark:prose-invert">
-          <!-- <Content /> -->
           <Content components={{ a: MdxLink }} />
         </div>
 

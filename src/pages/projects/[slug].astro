@@ -11,6 +11,7 @@ import Badge from "@/components/Badge.astro";
 import BackToTop from "@/components/BackToTop.astro";
 import TableOfContents from "@/components/TableOfContents.astro";
 import LinkButton from "@/components/ui/LinkButton.astro";
+import MdxLink from "@/components/ui/MdxLink.astro";
 
 import { formatDate } from "@/utils/format-date";
 import { getReadingTime } from "@/utils/reading-time";
@@ -153,7 +154,7 @@ const readingTime = getReadingTime(project.body!);
         )}
 
         <div class="prose max-w-none dark:prose-invert">
-          <Content />
+          <Content components={{ a: MdxLink }} />
         </div>
 
         <BackToTop />
