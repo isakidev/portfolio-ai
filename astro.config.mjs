@@ -51,6 +51,14 @@ export default defineConfig({
       useDarkModeMediaQuery: false,
       themeCssSelector: (theme) =>
         theme.type === "dark" ? ".dark" : ":root:not(.dark)",
+      styleOverrides: {
+        borderWidth: "1px",
+        borderColor: "var(--color-border)",
+
+        frames: {
+          shadowColor: "none",
+        },
+      },
     }),
   ],
 
