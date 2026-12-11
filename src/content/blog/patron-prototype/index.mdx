@@ -1,0 +1,283 @@
+---
+title: "Patrón Prototype"
+description: "Aprende a crear nuevos objetos clonando instancias existentes con el patrón Prototype, sin acoplarte a sus clases concretas."
+date: 2026-12-11
+tags: ["patron-de-diseno", "patron-creacional"]
+draft: false
+---
+
+## Introducción
+
+**Prototype** es un patrón de diseño creacional que permite crear nuevos objetos copiando una instancia existente, conocida como *prototipo*.
+
+Su propósito es evitar crear objetos complejos desde cero cuando ya existe una configuración válida que puede reutilizarse. En lugar de depender de clases concretas o de constructores con muchos datos, el cliente le pide al propio objeto que se clone.
+
+## ¿Qué problema resuelve?
+
+Imaginemos un sistema de email marketing donde los usuarios pueden crear campañas. Cada campaña tiene asunto, contenido, audiencia, horario de envío y etiquetas.
+
+Muchas campañas parten de una configuración similar: por ejemplo, una campaña promocional siempre usa la misma audiencia base, un horario habitual y ciertas etiquetas.
+
+Una primera implementación podría duplicar campañas manualmente:
+
+```typescript title="campaign-service.ts"
+type Audience = {
+  segment: string;
+  tags: string[];
+};
+
+type Schedule = {
+  sendAt: string;
+  timezone: string;
+};
+
+type Campaign = {
+  name: string;
+  subject: string;
+  body: string;
+  audience: Audience;
+  schedule: Schedule;
+};
+
+const promoBase: Campaign = {
+  name: "Promo base",
+  subject: "Aprovecha nuestro descuento",
+  body: "Hola {{name}}, tenemos una oferta para ti.",
+  audience: { segment: "clientes-activos", tags: ["promo", "email"] },
+  schedule: { sendAt: "2026-12-20T09:00:00", timezone: "America/Bogota" },
+};
+
+function createBlackFridayCampaign(): Campaign {
+  const campaign = { ...promoBase, name: "Black Friday" };
+
+  // Parece una copia, pero audience es la misma referencia
+  campaign.audience.tags.push("black-friday");
+
+  return campaign;
+}
+
+const blackFriday = createBlackFridayCampaign();
+
+console.log(promoBase.audience.tags);
+// ["promo", "email", "black-friday"]  <- la plantilla base fue modificada
+```
+
+Aunque usar el operador spread parece suficiente, solo realiza una copia superficial. Los objetos anidados (`audience`, `schedule`) siguen compartiendo la misma referencia.
+
+Esto provoca un bug real: modificar la campaña clonada también altera la plantilla original.
+
+**¿Qué ocurre cuando el objeto tiene estructuras anidadas, muchas variantes de configuración y además queremos copiarlo sin acoplarnos a su clase concreta?**
+
+La duplicación manual se vuelve frágil, repetitiva y fácil de romper.
+
+## ¿Cómo funciona Prototype?
+
+Prototype propone definir un contrato de clonación. Cada prototipo sabe cómo crear una copia de sí mismo.
+
+El cliente no necesita conocer los detalles internos del objeto ni reconstruirlo campo por campo: solo llama a `clone()`.
+
+### Flujo de clonación
+
+1. **Definir:** crear una interfaz `Prototype` con un método `clone()`.
+2. **Implementar:** hacer que los objetos concretos sepan copiar su propio estado.
+3. **Clonar:** obtener una nueva instancia a partir de un prototipo existente.
+4. **Personalizar:** modificar la copia sin afectar al original.
+
+```mermaid
+flowchart TD
+    A["Cliente"] --> B["Prototipo base"]
+    B --> C["clone()"]
+    C --> D["Nueva campaña"]
+    D --> E["Personalizar copia"]
+    B --> F["El original permanece intacto"]
+```
+
+## Ejemplo práctico
+
+Vamos a implementar un sistema de plantillas de campañas de email marketing usando Prototype.
+
+El objetivo es crear nuevas campañas a partir de plantillas preconfiguradas, garantizando que la copia sea independiente del original.
+
+### 1. Definir el contrato Prototype
+
+Primero declaramos la interfaz que deben implementar los objetos clonables.
+
+```typescript title="prototype.ts"
+export interface Prototype<T> {
+  clone(): T;
+}
+```
+
+Este contrato expresa la intención del patrón: cualquier prototipo puede producir una copia de su mismo tipo.
+
+### 2. Modelar la campaña
+
+Definimos la estructura de la campaña y sus objetos anidados.
+
+```typescript title="campaign.ts"
+import { Prototype } from "./prototype";
+
+export type Audience = {
+  segment: string;
+  tags: string[];
+};
+
+export type Schedule = {
+  sendAt: string;
+  timezone: string;
+};
+
+export class Campaign implements Prototype<Campaign> {
+  constructor(
+    public name: string,
+    public subject: string,
+    public body: string,
+    public audience: Audience,
+    public schedule: Schedule,
+  ) {}
+
+  clone(): Campaign {
+    // Clonación profunda: los objetos anidados también se copian
+    const audienceCopy = structuredClone(this.audience);
+    const scheduleCopy = structuredClone(this.schedule);
+
+    return new Campaign(
+      this.name,
+      this.subject,
+      this.body,
+      audienceCopy,
+      scheduleCopy,
+    );
+  }
+
+  rename(name: string): void {
+    this.name = name;
+  }
+}
+```
+
+El punto clave está en `clone()`: no devuelve la misma referencia ni una copia superficial. Crea una nueva instancia y copia en profundidad los datos anidados.
+
+Así, modificar la audiencia o el horario de la copia no afecta a la plantilla original.
+
+### 3. Crear un registro de prototipos
+
+En aplicaciones reales es común tener plantillas base listas para reutilizar. Podemos centralizarlas en un pequeño registro.
+
+```typescript title="campaign-registry.ts"
+import { Campaign } from "./campaign";
+
+type CampaignKey = "promo" | "newsletter";
+
+export class CampaignRegistry {
+  private prototypes = new Map<CampaignKey, Campaign>();
+
+  register(key: CampaignKey, prototype: Campaign): void {
+    this.prototypes.set(key, prototype);
+  }
+
+  create(key: CampaignKey, name: string): Campaign {
+    const prototype = this.prototypes.get(key);
+
+    if (!prototype) {
+      throw new Error(`No existe una plantilla para: ${key}`);
+    }
+
+    const campaign = prototype.clone();
+    campaign.rename(name);
+    return campaign;
+  }
+}
+```
+
+El registro no sabe cómo se construye cada campaña internamente; solo sabe que puede clonarla. Esto mantiene al cliente desacoplado de los detalles de creación.
+
+### 4. Utilizar los prototipos
+
+Finalmente, el cliente crea nuevas campañas a partir de plantillas existentes.
+
+```typescript title="main.ts"
+import { Campaign } from "./campaign";
+import { CampaignRegistry } from "./campaign-registry";
+
+const registry = new CampaignRegistry();
+
+registry.register(
+  "promo",
+  new Campaign(
+    "Plantilla promo",
+    "Aprovecha nuestro descuento",
+    "Hola {{name}}, tenemos una oferta para ti.",
+    { segment: "clientes-activos", tags: ["promo", "email"] },
+    { sendAt: "2026-12-20T09:00:00", timezone: "America/Bogota" },
+  ),
+);
+
+registry.register(
+  "newsletter",
+  new Campaign(
+    "Plantilla newsletter",
+    "Novedades del mes",
+    "Hola {{name}}, estas son las novedades.",
+    { segment: "suscriptores", tags: ["newsletter"] },
+    { sendAt: "2026-12-28T10:00:00", timezone: "America/Bogota" },
+  ),
+);
+
+const blackFriday = registry.create("promo", "Black Friday");
+blackFriday.subject = "Black Friday: 40% de descuento";
+blackFriday.audience.tags.push("black-friday");
+blackFriday.schedule.sendAt = "2026-11-27T08:00:00";
+
+const decemberNewsletter = registry.create("newsletter", "Newsletter de diciembre");
+
+console.log(blackFriday.audience.tags);
+// ["promo", "email", "black-friday"]
+
+console.log(decemberNewsletter.audience.tags);
+// ["newsletter"]  <- la plantilla original no fue modificada
+```
+
+Cada campaña nueva parte de una configuración realista, pero puede modificarse de forma independiente. El cliente crea variaciones sin repetir toda la construcción ni conocer los detalles internos del prototipo.
+
+## ¿Cuándo utilizarlo?
+
+Prototype resulta especialmente útil cuando:
+
+- Crear un objeto desde cero es costoso, repetitivo o requiere mucha configuración.
+- Necesitas generar copias de objetos con pequeñas variaciones.
+- Quieres evitar acoplar el código cliente a clases concretas al momento de duplicar objetos.
+- El sistema trabaja con plantillas o configuraciones predefinidas que se reutilizan con frecuencia.
+
+**¿Cuándo no utilizarlo?**
+
+Si los objetos son simples o no tienen estado anidado, una copia directa (`{ ...obj }`) o un constructor puede ser suficiente. También conviene evitarlo cuando la clonación profunda es compleja (por ejemplo, objetos con referencias circulares, recursos externos o conexiones activas).
+
+## Ventajas y desventajas
+
+### Ventajas
+
+- **Reutilización:** permite partir de configuraciones existentes en lugar de construir objetos desde cero.
+- **Menor acoplamiento:** el cliente clona a través de un contrato, sin depender de detalles de construcción.
+- **Flexibilidad:** facilita crear variantes de un objeto modificando solo lo necesario.
+- **Seguridad ante cambios:** una clonación bien implementada evita efectos secundarios sobre el original.
+
+### Desventajas
+
+- **Complejidad de clonación:** copiar objetos con estructuras anidadas o referencias circulares puede ser difícil.
+- **Costo de copia profunda:** clonar objetos grandes puede consumir más memoria y tiempo.
+- **Mantenimiento:** cada clase clonable debe mantener correctamente su lógica de `clone()`.
+
+## Lo que debes recordar
+
+- Prototype pertenece a los **patrones creacionales**.
+- Crea nuevos objetos clonando una instancia existente en lugar de construirla desde cero.
+- El método `clone()` encapsula la lógica de copia del propio objeto.
+- La diferencia entre copia superficial y profunda es clave para evitar bugs.
+- Es útil cuando hay plantillas o configuraciones base que se repiten con pequeñas variaciones.
+- No todos los objetos necesitan clonarse: para casos simples, una copia directa puede bastar.
+
+## Referencias
+
+- [Refactoring Guru - Prototype](https://refactoring.guru/design-patterns/prototype)
+- [Devtalles - Patrones de Diseño: Soluciones prácticas y eficientes](https://cursos.devtalles.com/courses/patrones-diseno)
