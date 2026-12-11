@@ -76,22 +76,18 @@ const hasTags = tags && tags.length > 0;
   ) : (
     <a
       href={href}
-      class="block py-3 pr-8 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      class="group/link flex flex-col gap-1 py-2.5 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-row sm:items-baseline sm:justify-between sm:gap-4"
       aria-label={`Leer ${title}`}
     >
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <h3 class="min-w-0 text-sm font-medium tracking-tight text-foreground transition-colors duration-200 group-hover/link:text-primary sm:text-base">
+        {title}
+      </h3>
+
+      <div class="flex shrink-0 items-center gap-x-2 text-xs text-muted-foreground">
         <time datetime={date.toISOString()}>{formatDate(date)}</time>
         <span aria-hidden="true">·</span>
         <span>{readingTime}</span>
       </div>
-
-      <h3 class="mt-1 text-sm font-semibold tracking-tight text-foreground transition-colors duration-200 group-hover/link:text-primary sm:text-base">
-        {title}
-      </h3>
-
-      <p class="mt-1 text-sm leading-relaxed text-muted-foreground line-clamp-2">
-        {description}
-      </p>
     </a>
   )}
 </article>

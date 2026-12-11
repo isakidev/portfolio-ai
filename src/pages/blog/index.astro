@@ -11,34 +11,175 @@ import { getPublishedEntries } from "@/utils/get-published-entries";
 
 const data = await getPublishedEntries("blog");
 
-const entriesByYear = new Map<string, CollectionEntry<"blog">[]>();
+type Group = {
+  tag: string;
+  label: string;
+  items: CollectionEntry<"blog">[];
+  latestDate: number;
+};
 
-data.forEach((entry) => {
-  const year = entry.data.date.getFullYear().toString();
-  entriesByYear.set(year, [...(entriesByYear.get(year) ?? []), entry]);
-});
+const groupMap = new Map<string, CollectionEntry<"blog">[]>();
+
+for (const entry of data) {
+  const tag = entry.data.tags?.[0] ?? "sin-categoria";
+  const items = groupMap.get(tag) ?? [];
+
+  items.push(entry);
+  groupMap.set(tag, items);
+}
+
+const groups: Group[] = Array.from(groupMap.entries())
+  .map(([tag, items]) => ({
+    tag,
+    label: tag,
+    items,
+    latestDate: Math.max(...items.map((entry) => entry.data.date.valueOf())),
+  }))
+  .sort((a, b) => b.latestDate - a.latestDate);
+
+const recentGroups = groups.slice(0, 2);
+const moreGroups = groups.slice(2);
 ---
 
 <Layout title={buildPageTitle("Blog")} url={absoluteUrl("/blog")}>
   <ContentContainer>
     <section>
-      <SectionHeading label="Notas" />
+      <SectionHeading label={`Notas · ${data.length}`} />
 
-      {Array.from(entriesByYear.keys()).map((year) => (
-        <>
-          <div class="my-2 flex items-center gap-3">
-            <span
-              class="font-mono text-xs text-muted-foreground"
-              aria-hidden="true"
+      {groups.length > 1 && (
+        <div
+          class="mb-6 flex flex-wrap gap-2"
+          id="blog-filters"
+          aria-label="Filtrar por categoría"
+        >
+          <button
+            type="button"
+            data-filter="all"
+            aria-pressed="true"
+            class="filter-btn rounded-md border border-primary bg-primary/10 px-2.5 py-1 font-mono text-xs text-primary transition-colors"
+          >
+            Todos
+          </button>
+          {groups.map((group) => (
+            <button
+              type="button"
+              data-filter={group.tag}
+              aria-pressed="false"
+              class="filter-btn rounded-md border border-border px-2.5 py-1 font-mono text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
             >
-              {year}
-            </span>
-            <hr class="border-border/40 flex-1" />
-          </div>
+              {group.label}
+              <span class="text-muted-foreground/60">
+                {" "}
+                {group.items.length}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
-          <PostList items={entriesByYear.get(year)!} showMeta={false} />
-        </>
-      ))}
+      <div class="flex flex-col gap-8" id="blog-groups">
+        {recentGroups.map((group) => (
+          <div data-group={group.tag}>
+            <div class="mb-1 flex items-center gap-3">
+              <span class="font-mono text-xs text-muted-foreground">
+                {group.label}
+              </span>
+              <span class="font-mono text-xs text-muted-foreground/60">
+                {group.items.length}
+              </span>
+              <hr class="border-border/40 flex-1" />
+            </div>
+
+            <PostList items={group.items} showMeta={false} />
+          </div>
+        ))}
+
+        {moreGroups.length > 0 && (
+          <details id="more-groups">
+            <summary class="mt-2 cursor-pointer font-mono text-xs text-muted-foreground transition-colors hover:text-primary">
+              Ver más categorías ({moreGroups.length})
+            </summary>
+
+            <div class="mt-8 flex flex-col gap-8">
+              {moreGroups.map((group) => (
+                <div data-group={group.tag}>
+                  <div class="mb-1 flex items-center gap-3">
+                    <span class="font-mono text-xs text-muted-foreground">
+                      {group.label}
+                    </span>
+                    <span class="font-mono text-xs text-muted-foreground/60">
+                      {group.items.length}
+                    </span>
+                    <hr class="border-border/40 flex-1" />
+                  </div>
+
+                  <PostList items={group.items} showMeta={false} />
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+      </div>
     </section>
   </ContentContainer>
 </Layout>
+
+<script>
+  function initBlogFilters() {
+    const filters =
+      document.querySelectorAll<HTMLButtonElement>("[data-filter]");
+    const groups = document.querySelectorAll<HTMLElement>("[data-group]");
+    const moreGroups = document.getElementById(
+      "more-groups",
+    ) as HTMLDetailsElement | null;
+
+    if (filters.length === 0 || groups.length === 0) return;
+
+    let activeFilter = "all";
+
+    function setActiveButton(filter: string) {
+      filters.forEach((btn) => {
+        const isActive = btn.dataset.filter === filter;
+        btn.setAttribute("aria-pressed", String(isActive));
+        btn.classList.toggle("border-primary", isActive);
+        btn.classList.toggle("bg-primary/10", isActive);
+        btn.classList.toggle("text-primary", isActive);
+        btn.classList.toggle("border-border", !isActive);
+        btn.classList.toggle("text-muted-foreground", !isActive);
+      });
+    }
+
+    function update() {
+      groups.forEach((group) => {
+        const matches =
+          activeFilter === "all" || group.dataset.group === activeFilter;
+        group.style.display = matches ? "" : "none";
+      });
+
+      if (moreGroups) {
+        if (activeFilter === "all") {
+          moreGroups.open = false;
+        } else {
+          const hasVisibleChild = [...groups].some(
+            (group) =>
+              moreGroups.contains(group) &&
+              group.dataset.group === activeFilter,
+          );
+          moreGroups.open = hasVisibleChild;
+        }
+      }
+    }
+
+    filters.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeFilter = btn.dataset.filter ?? "all";
+        setActiveButton(activeFilter);
+        update();
+      });
+    });
+
+    update();
+  }
+
+  document.addEventListener("astro:page-load", initBlogFilters);
+</script>
