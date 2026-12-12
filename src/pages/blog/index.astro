@@ -48,24 +48,24 @@ const moreGroups = groups.slice(2);
 
       {groups.length > 1 && (
         <div
-          class="mb-6 flex flex-wrap gap-2"
-          id="blog-filters"
+          class="mb-6 flex flex-wrap gap-2 filters-container"
           aria-label="Filtrar por categoría"
         >
           <button
             type="button"
-            data-filter="all"
+            data-filter="recents"
             aria-pressed="true"
-            class="filter-btn rounded-md border border-primary bg-primary/10 px-2.5 py-1 font-mono text-xs text-primary transition-colors"
+            class="rounded-md border border-border px-2.5 py-1 font-mono text-xs text-muted-foreground transition-colors hover:cursor-pointer hover:border-primary/40 hover:text-foreground aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:hover:border-primary aria-pressed:hover:text-primary"
           >
-            Todos
+            Recientes
           </button>
+
           {groups.map((group) => (
             <button
               type="button"
               data-filter={group.tag}
               aria-pressed="false"
-              class="filter-btn rounded-md border border-border px-2.5 py-1 font-mono text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+              class="rounded-md border border-border px-2.5 py-1 font-mono text-xs text-muted-foreground transition-colors hover:cursor-pointer hover:border-primary/40 hover:text-foreground aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:hover:border-primary aria-pressed:hover:text-primary"
             >
               {group.label}
               <span class="text-muted-foreground/60">
@@ -77,7 +77,7 @@ const moreGroups = groups.slice(2);
         </div>
       )}
 
-      <div class="flex flex-col gap-8" id="blog-groups">
+      <div class="flex flex-col gap-8">
         {recentGroups.map((group) => (
           <div data-group={group.tag}>
             <div class="mb-1 flex items-center gap-3">
@@ -95,7 +95,7 @@ const moreGroups = groups.slice(2);
         ))}
 
         {moreGroups.length > 0 && (
-          <details id="more-groups">
+          <details>
             <summary class="mt-2 cursor-pointer font-mono text-xs text-muted-foreground transition-colors hover:text-primary">
               Ver más categorías ({moreGroups.length})
             </summary>
@@ -126,60 +126,60 @@ const moreGroups = groups.slice(2);
 
 <script>
   function initBlogFilters() {
-    const filters =
-      document.querySelectorAll<HTMLButtonElement>("[data-filter]");
-    const groups = document.querySelectorAll<HTMLElement>("[data-group]");
-    const moreGroups = document.getElementById(
-      "more-groups",
-    ) as HTMLDetailsElement | null;
+    const filtersContainer = document.querySelector(".filters-container");
+    const moreGroups = document.querySelector<HTMLDetailsElement>("details");
 
-    if (filters.length === 0 || groups.length === 0) return;
+    if (!filtersContainer) return;
 
-    let activeFilter = "all";
+    let activeFilter: HTMLElement | null = document.querySelector(
+      '[data-filter="recents"]',
+    );
 
-    function setActiveButton(filter: string) {
-      filters.forEach((btn) => {
-        const isActive = btn.dataset.filter === filter;
-        btn.setAttribute("aria-pressed", String(isActive));
-        btn.classList.toggle("border-primary", isActive);
-        btn.classList.toggle("bg-primary/10", isActive);
-        btn.classList.toggle("text-primary", isActive);
-        btn.classList.toggle("border-border", !isActive);
-        btn.classList.toggle("text-muted-foreground", !isActive);
-      });
-    }
+    filtersContainer.addEventListener("click", (event) => {
+      const target = event.target as HTMLElement;
+      const filter = target.closest<HTMLElement>("[data-filter]");
 
-    function update() {
-      groups.forEach((group) => {
-        const matches =
-          activeFilter === "all" || group.dataset.group === activeFilter;
-        group.style.display = matches ? "" : "none";
-      });
+      if (!filter || filter === activeFilter) return;
 
-      if (moreGroups) {
-        if (activeFilter === "all") {
-          moreGroups.open = false;
-        } else {
-          const hasVisibleChild = [...groups].some(
-            (group) =>
-              moreGroups.contains(group) &&
-              group.dataset.group === activeFilter,
-          );
-          moreGroups.open = hasVisibleChild;
-        }
+      if (activeFilter) {
+        activeFilter.setAttribute("aria-pressed", "false");
       }
-    }
 
-    filters.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeFilter = btn.dataset.filter ?? "all";
-        setActiveButton(activeFilter);
-        update();
+      filter.setAttribute("aria-pressed", "true");
+      activeFilter = filter;
+
+      const selectedFilter = filter.dataset.filter;
+      const groups = document.querySelectorAll<HTMLElement>("[data-group]");
+
+      const isRecentFilter = selectedFilter === "recents";
+
+      groups.forEach((group) => {
+        const matchesFilter = group.dataset.group === selectedFilter;
+
+        group.toggleAttribute("hidden", !isRecentFilter && !matchesFilter);
       });
-    });
 
-    update();
+      if (!moreGroups) return;
+
+      moreGroups.open = !isRecentFilter;
+      moreGroups.classList.toggle("is-filtering", !isRecentFilter);
+      moreGroups.toggleAttribute("hidden", false);
+    });
   }
 
   document.addEventListener("astro:page-load", initBlogFilters);
 </script>
+
+<style>
+  details {
+    &.is-filtering {
+      summary {
+        display: none;
+      }
+
+      div:first-of-type {
+        margin-top: 0;
+      }
+    }
+  }
+</style>
