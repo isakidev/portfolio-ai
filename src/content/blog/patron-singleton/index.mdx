@@ -1,0 +1,244 @@
+---
+title: "Patrón Singleton"
+description: "Aprende a garantizar una única instancia de una clase y un punto de acceso controlado con el patrón Singleton."
+date: 2026-12-12
+tags: ["patron-de-diseno", "patron-creacional"]
+draft: false
+---
+
+## Introducción
+
+**Singleton** es un patrón de diseño creacional que garantiza que una clase tenga una única instancia y proporciona un punto de acceso global y controlado a ella.
+
+Su propósito es centralizar un recurso que, por diseño, debe existir una sola vez en la aplicación. El valor del patrón no está en "usar globales", sino en controlar cómo se crea y cómo se accede a esa instancia.
+
+## ¿Qué problema resuelve?
+
+Imaginemos una aplicación que necesita cargar la configuración de ejecución: URL de la API, tiempo de espera y banderas de funcionalidad.
+
+Si cada módulo carga la configuración por su cuenta, el sistema termina leyendo el mismo origen múltiples veces y puede usar valores inconsistentes:
+
+```typescript title="config.ts"
+type AppConfigData = {
+  apiBaseUrl: string;
+  timeoutMs: number;
+  features: {
+    newCheckout: boolean;
+  };
+};
+
+export class AppConfig {
+  public readonly data: AppConfigData;
+
+  constructor() {
+    // Simula una carga costosa (archivo, variables de entorno, red, etc.)
+    this.data = {
+      apiBaseUrl: process.env.API_BASE_URL ?? "https://api.example.com",
+      timeoutMs: Number(process.env.API_TIMEOUT_MS ?? 5000),
+      features: {
+        newCheckout: process.env.NEW_CHECKOUT === "true",
+      },
+    };
+
+    console.log("Configuración cargada");
+  }
+}
+```
+
+```typescript title="billing-service.ts"
+import { AppConfig } from "./config";
+
+export class BillingService {
+  private config = new AppConfig();
+
+  getApiUrl(): string {
+    return this.config.data.apiBaseUrl;
+  }
+}
+```
+
+```typescript title="checkout-service.ts"
+import { AppConfig } from "./config";
+
+export class CheckoutService {
+  private config = new AppConfig();
+
+  isNewCheckoutEnabled(): boolean {
+    return this.config.data.features.newCheckout;
+  }
+}
+```
+
+Cada servicio crea su propia instancia. La configuración se carga más de una vez y no existe un punto único que garantice que todos usan el mismo objeto.
+
+**¿Qué ocurre cuando el recurso debe ser único, su creación es costosa y varios módulos necesitan acceder a él de forma consistente?**
+
+Sin un control central, aparecen duplicaciones, consumo innecesario y estados divergentes.
+
+## ¿Cómo funciona Singleton?
+
+Singleton encapsula la creación de la instancia dentro de la propia clase. El constructor deja de ser la vía pública de creación y se expone un método estático que devuelve siempre la misma instancia.
+
+### Flujo de acceso
+
+1. **Solicitar:** un cliente pide la instancia mediante `getInstance()`.
+2. **Verificar:** la clase comprueba si la instancia ya existe.
+3. **Crear o reutilizar:** si no existe, la crea; si existe, la reutiliza.
+4. **Usar:** todos los clientes reciben la misma instancia.
+
+```mermaid
+flowchart TD
+    A["Cliente A"] --> C["AppConfig.getInstance()"]
+    B["Cliente B"] --> C
+    C --> D{"¿Existe instancia?"}
+    D -- "No" --> E["Crear instancia única"]
+    D -- "Sí" --> F["Reutilizar instancia"]
+    E --> G["Instancia AppConfig"]
+    F --> G
+```
+
+## Ejemplo práctico
+
+Vamos a implementar una configuración de aplicación como Singleton.
+
+El objetivo es cargar la configuración una sola vez y compartirla de forma controlada entre distintos servicios.
+
+### 1. Definir la configuración
+
+Declaramos el tipo de datos que expondrá el Singleton.
+
+```typescript title="types.ts"
+export type AppConfigData = {
+  readonly apiBaseUrl: string;
+  readonly timeoutMs: number;
+  readonly features: {
+    readonly newCheckout: boolean;
+  };
+};
+```
+
+### 2. Implementar el Singleton
+
+La clase guarda la instancia en un atributo estático privado y controla su creación.
+
+```typescript title="app-config.ts"
+import { AppConfigData } from "./types";
+
+export class AppConfig {
+  private static instance?: AppConfig;
+
+  public readonly data: AppConfigData;
+
+  private constructor() {
+    this.data = {
+      apiBaseUrl: process.env.API_BASE_URL ?? "https://api.example.com",
+      timeoutMs: Number(process.env.API_TIMEOUT_MS ?? 5000),
+      features: {
+        newCheckout: process.env.NEW_CHECKOUT === "true",
+      },
+    };
+
+    console.log("Configuración cargada");
+  }
+
+  static getInstance(): AppConfig {
+    if (!AppConfig.instance) {
+      AppConfig.instance = new AppConfig();
+    }
+
+    return AppConfig.instance;
+  }
+}
+```
+
+El constructor es `private`, así que no es posible hacer `new AppConfig()` desde fuera. La única forma de obtener el objeto es a través de `getInstance()`.
+
+### 3. Consumir la misma instancia desde distintos servicios
+
+Los servicios obtienen la configuración sin conocer cómo se creó.
+
+```typescript title="billing-service.ts"
+import { AppConfig } from "./app-config";
+
+export class BillingService {
+  getApiUrl(): string {
+    return AppConfig.getInstance().data.apiBaseUrl;
+  }
+}
+```
+
+```typescript title="checkout-service.ts"
+import { AppConfig } from "./app-config";
+
+export class CheckoutService {
+  isNewCheckoutEnabled(): boolean {
+    return AppConfig.getInstance().data.features.newCheckout;
+  }
+}
+```
+
+Ambos servicios dependen del mismo punto de acceso, pero la instancia subyacente es una sola.
+
+### 4. Comprobar el comportamiento
+
+El punto de entrada muestra que la configuración se crea una vez.
+
+```typescript title="main.ts"
+import { AppConfig } from "./app-config";
+import { BillingService } from "./billing-service";
+import { CheckoutService } from "./checkout-service";
+
+const configA = AppConfig.getInstance();
+const configB = AppConfig.getInstance();
+
+const billingService = new BillingService();
+const checkoutService = new CheckoutService();
+
+console.log(configA === configB); // true
+console.log(billingService.getApiUrl()); // https://api.example.com
+console.log(checkoutService.isNewCheckoutEnabled()); // false
+```
+
+La línea "Configuración cargada" aparece una sola vez, aunque varios módulos soliciten la instancia.
+
+## ¿Cuándo utilizarlo?
+
+- Cuando debe existir exactamente una instancia de un recurso (configuración, registro central, caché en memoria).
+- Cuando la creación del objeto es costosa y conviene reutilizarlo.
+- Cuando necesitas un punto de acceso controlado y consistente a ese recurso.
+- Cuando la unicidad es una regla del dominio o de la infraestructura, no una conveniencia.
+
+**¿Cuándo no utilizarlo?**
+
+- Cuando solo quieres "compartir datos" y podrías pasar la dependencia por parámetro o constructor.
+- Cuando el acceso global dificulta las pruebas o oculta dependencias importantes.
+- Cuando en el futuro podrían existir múltiples instancias (por ejemplo, varias conexiones o configuraciones por tenant).
+- Cuando el objeto mantiene estado mutable global que puede generar acoplamiento entre módulos.
+
+## Ventajas y desventajas
+
+### Ventajas
+
+- **Instancia única garantizada:** evita duplicar recursos que deben ser únicos.
+- **Acceso controlado:** centraliza la creación y el punto de acceso.
+- **Inicialización diferida:** la instancia puede crearse solo cuando se necesita.
+- **Consistencia:** todos los consumidores usan el mismo objeto.
+
+### Desventajas
+
+- **Estado global:** puede introducir acoplamiento oculto entre módulos.
+- **Dificultad para pruebas:** reemplazar o reiniciar la instancia puede ser incómodo.
+- **Responsabilidad extra:** la clase controla su ciclo de vida además de su lógica.
+- **Puede ocultar un problema de diseño:** a veces la verdadera necesidad es inyección de dependencias.
+
+## Lo que debes recordar
+
+- Singleton garantiza **una sola instancia** y un **punto de acceso controlado**.
+- El constructor privado evita creaciones directas fuera de la clase.
+- Úsalo para recursos verdaderamente únicos, no como atajo para compartir estado.
+- Si complica las pruebas o esconde dependencias, considera inyectar la dependencia en su lugar.
+
+## Referencias
+
+- [Refactoring Guru - Singleton](https://refactoring.guru/es/design-patterns/singleton)
+- [Devtalles - Patrones de Diseño: Soluciones prácticas y eficientes](https://cursos.devtalles.com/courses/patrones-diseno)
