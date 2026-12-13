@@ -1,0 +1,368 @@
+---
+title: "Patrón Adapter"
+description: "Aprende a integrar interfaces incompatibles sin modificar tu código usando el patrón Adapter."
+date: 2026-12-13
+tags: ["patron-de-diseno", "patron-estructural"]
+draft: false
+---
+
+## Introducción
+
+**Adapter** es un patrón de diseño estructural que permite que dos clases con interfaces incompatibles trabajen juntas.
+
+Su propósito es actuar como un traductor entre la interfaz que tu código espera y la interfaz que ofrece una clase existente (por ejemplo, un SDK externo o un módulo legado). Así puedes integrar componentes nuevos sin reescribir la lógica de negocio ni modificar la clase que quieres reutilizar.
+
+## ¿Qué problema resuelve?
+
+Imaginemos un servicio de checkout que procesa pagos de una tienda online. Nuestro sistema define cómo quiere cobrar: recibe un monto, una moneda y el correo del cliente.
+
+Al inicio integramos Mercado Pago y, para salir rápido, llamamos directamente a su SDK dentro del servicio:
+
+```typescript title="checkout-service.ts"
+class MercadoPagoClient {
+  async executePayment(data: {
+    transaction_amount: number;
+    description: string;
+    payer: { email: string };
+  }): Promise<{ id: number; status: string; status_detail: string }> {
+    console.log("Cobrando con Mercado Pago SDK...");
+    return { id: 987654, status: "approved", status_detail: "accredited" };
+  }
+}
+
+class CheckoutService {
+  async processOrder(
+    orderId: string,
+    amount: number,
+    email: string,
+  ): Promise<void> {
+    const mp = new MercadoPagoClient("TOKEN_MP");
+
+    const response = await mp.executePayment({
+      transaction_amount: amount,
+      description: `Orden ${orderId}`,
+      payer: { email },
+    });
+
+    if (response.status !== "approved") {
+      throw new Error(`Pago rechazado: ${response.status_detail}`);
+    }
+
+    console.log(`Orden ${orderId} pagada. ID externo: ${response.id}`);
+  }
+}
+```
+
+Funciona, pero `CheckoutService` quedó acoplado a los detalles de Mercado Pago: nombres de campos, estructura de la respuesta y códigos de estado propios del proveedor.
+
+Cuando el negocio pide agregar PayPal, el servicio empieza a llenarse de traducciones y condicionales:
+
+```typescript title="checkout-service.ts"
+type Provider = "mercadopago" | "paypal";
+
+class CheckoutService {
+  async processOrder(
+    provider: Provider,
+    orderId: string,
+    amount: number,
+    email: string,
+  ): Promise<string> {
+    if (provider === "mercadopago") {
+      const mp = new MercadoPagoClient("TOKEN_MP");
+      const response = await mp.executePayment({
+        transaction_amount: amount,
+        description: `Orden ${orderId}`,
+        payer: { email },
+      });
+      if (response.status !== "approved") {
+        throw new Error(`Pago rechazado: ${response.status_detail}`);
+      }
+      return String(response.id);
+    }
+
+    if (provider === "paypal") {
+      const paypal = new PayPalClient("CLIENT_ID", "SECRET");
+      const result = await paypal.createOrder({
+        purchase_units: [
+          { amount: { value: amount.toFixed(2), currency_code: "USD" } },
+        ],
+        customer: { email_address: email },
+      });
+      if (result.state !== "COMPLETED") {
+        throw new Error("Pago rechazado en PayPal");
+      }
+      return result.orderId;
+    }
+
+    throw new Error("Proveedor no soportado");
+  }
+}
+```
+
+Ahora el checkout conoce los detalles internos de cada SDK. Cualquier cambio en un proveedor obliga a tocar esta clase, y agregar uno nuevo implica sumar otra rama más.
+
+**¿Qué ocurre cuando tu lógica de negocio depende de varias librerías externas con interfaces distintas y no puedes (ni quieres) modificarlas?**
+
+Terminas con código de traducción disperso, difícil de probar y frágil ante cambios.
+
+## ¿Cómo funciona Adapter?
+
+Adapter propone interponer un objeto que traduce una interfaz a otra.
+
+El código cliente trabaja contra una interfaz objetivo (**Target**) que define lo que necesita. El componente existente (**Adaptee**) tiene la funcionalidad útil, pero expone una interfaz incompatible. El **Adapter** implementa el Target y, por dentro, delega en el Adaptee realizando la conversión necesaria.
+
+### Flujo de adaptación
+
+1. **Definir:** crear la interfaz objetivo (Target) que el cliente usará.
+2. **Identificar:** ubicar la clase existente con la interfaz incompatible (Adaptee).
+3. **Adaptar:** crear un adapter que implemente el Target y envuelva al Adaptee.
+4. **Usar:** el cliente depende solo del Target; el adapter se encarga de traducir.
+
+```mermaid
+flowchart TD
+    A["CheckoutService (cliente)"] --> B["PaymentProcessor (target)"]
+    B --> C["MercadoPagoAdapter"]
+    B --> D["PayPalAdapter"]
+    C --> E["MercadoPagoClient (adaptee)"]
+    D --> F["PayPalClient (adaptee)"]
+```
+
+## Ejemplo práctico
+
+Vamos a refactorizar el checkout para que dependa de una interfaz propia y cada proveedor se integre mediante un adapter.
+
+El objetivo es poder agregar o cambiar pasarelas de pago sin modificar la lógica del checkout.
+
+### 1. Definir la interfaz objetivo
+
+Primero declaramos el contrato que nuestro sistema necesita. Este es el lenguaje del dominio, no el de ningún SDK.
+
+```typescript title="payment-processor.ts"
+export interface PaymentResult {
+  transactionId: string;
+  approved: boolean;
+}
+
+export interface PaymentProcessor {
+  pay(orderId: string, amount: number, email: string): Promise<PaymentResult>;
+}
+```
+
+`CheckoutService` solo conocerá esta interfaz.
+
+### 2. Mantener los SDKs externos como adaptees
+
+Los proveedores externos tienen sus propias interfaces. No los modificamos: los tratamos como código de terceros.
+
+```typescript title="mercado-pago-client.ts"
+export interface MercadoPagoPayment {
+  id: number;
+  status: "approved" | "rejected";
+  status_detail: string;
+}
+
+export class MercadoPagoClient {
+  constructor(private token: string) {}
+
+  async executePayment(data: {
+    transaction_amount: number;
+    description: string;
+    payer: { email: string };
+  }): Promise<MercadoPagoPayment> {
+    console.log(`[MercadoPago] Token: ${this.token}`);
+    console.log(
+      `[MercadoPago] Cobrando $${data.transaction_amount} a ${data.payer.email}`,
+    );
+
+    return {
+      id: Math.floor(Math.random() * 1_000_000),
+      status: "approved",
+      status_detail: "accredited",
+    };
+  }
+}
+```
+
+```typescript title="paypal-client.ts"
+export interface PayPalOrder {
+  orderId: string;
+  state: "COMPLETED" | "DECLINED";
+}
+
+export class PayPalClient {
+  constructor(
+    private clientId: string,
+    private secret: string,
+  ) {}
+
+  async createOrder(data: {
+    purchase_units: Array<{ amount: { value: string; currency_code: string } }>;
+    customer: { email_address: string };
+  }): Promise<PayPalOrder> {
+    console.log(`[PayPal] Cliente: ${this.clientId}`);
+    console.log(
+      `[PayPal] Cobrando ${data.purchase_units[0].amount.value} USD a ${data.customer.email_address}`,
+    );
+
+    return {
+      orderId: `PAYPAL-${Math.floor(Math.random() * 1_000_000)}`,
+      state: "COMPLETED",
+    };
+  }
+}
+```
+
+Cada SDK habla su propio "idioma": nombres, estructuras y estados diferentes.
+
+### 3. Crear los adapters
+
+Cada adapter implementa `PaymentProcessor` y traduce las llamadas al SDK correspondiente.
+
+```typescript title="mercado-pago-adapter.ts"
+import { MercadoPagoClient } from "./mercado-pago-client";
+import { PaymentProcessor, PaymentResult } from "./payment-processor";
+
+export class MercadoPagoAdapter implements PaymentProcessor {
+  constructor(private mercadoPago: MercadoPagoClient) {}
+
+  async pay(
+    orderId: string,
+    amount: number,
+    email: string,
+  ): Promise<PaymentResult> {
+    const response = await this.mercadoPago.executePayment({
+      transaction_amount: amount,
+      description: `Orden ${orderId}`,
+      payer: { email },
+    });
+
+    return {
+      transactionId: String(response.id),
+      approved: response.status === "approved",
+    };
+  }
+}
+```
+
+```typescript title="paypal-adapter.ts"
+import { PayPalClient } from "./paypal-client";
+import { PaymentProcessor, PaymentResult } from "./payment-processor";
+
+export class PayPalAdapter implements PaymentProcessor {
+  constructor(private paypal: PayPalClient) {}
+
+  async pay(
+    orderId: string,
+    amount: number,
+    email: string,
+  ): Promise<PaymentResult> {
+    const result = await this.paypal.createOrder({
+      purchase_units: [
+        { amount: { value: amount.toFixed(2), currency_code: "USD" } },
+      ],
+      customer: { email_address: email },
+    });
+
+    return {
+      transactionId: result.orderId,
+      approved: result.state === "COMPLETED",
+    };
+  }
+}
+```
+
+La traducción queda encapsulada en un solo lugar por proveedor. Si el SDK cambia, solo se modifica su adapter.
+
+### 4. Usar el adapter desde el cliente
+
+El checkout ahora depende del contrato `PaymentProcessor`, no de un SDK concreto.
+
+```typescript title="checkout-service.ts"
+import { PaymentProcessor } from "./payment-processor";
+
+export class CheckoutService {
+  constructor(private paymentProcessor: PaymentProcessor) {}
+
+  async processOrder(
+    orderId: string,
+    amount: number,
+    email: string,
+  ): Promise<void> {
+    const result = await this.paymentProcessor.pay(orderId, amount, email);
+
+    if (!result.approved) {
+      throw new Error(`El pago de la orden ${orderId} fue rechazado.`);
+    }
+
+    console.log(
+      `Orden ${orderId} pagada. ID de transacción: ${result.transactionId}`,
+    );
+  }
+}
+```
+
+```typescript title="main.ts"
+import { CheckoutService } from "./checkout-service";
+import { MercadoPagoAdapter } from "./mercado-pago-adapter";
+import { MercadoPagoClient } from "./mercado-pago-client";
+import { PayPalAdapter } from "./paypal-adapter";
+import { PayPalClient } from "./paypal-client";
+
+async function main() {
+  const mercadoPagoCheckout = new CheckoutService(
+    new MercadoPagoAdapter(new MercadoPagoClient("TOKEN_MP")),
+  );
+
+  await mercadoPagoCheckout.processOrder("ORD-1001", 15000, "ana@example.com");
+
+  const payPalCheckout = new CheckoutService(
+    new PayPalAdapter(new PayPalClient("CLIENT_ID", "SECRET")),
+  );
+
+  await payPalCheckout.processOrder("ORD-1002", 15000, "ana@example.com");
+}
+
+main();
+```
+
+`CheckoutService` no sabe si está hablando con Mercado Pago o PayPal. Para agregar Stripe, bastaría con crear un `StripeAdapter` que implemente `PaymentProcessor`, sin tocar el checkout.
+
+## ¿Cuándo utilizarlo?
+
+- Cuando quieres integrar una clase o librería existente cuya interfaz no coincide con la que espera tu código.
+- Cuando necesitas reutilizar código legado o de terceros sin modificarlo.
+- Cuando quieres aislar las conversiones de formato o de protocolo en un punto concreto.
+- Cuando trabajas con múltiples proveedores externos y quieres que tu dominio dependa de una interfaz propia.
+
+**¿Cuándo no utilizarlo?**
+
+- Cuando puedes cambiar la interfaz del componente directamente y no hay otras dependencias que lo impidan.
+- Cuando la incompatibilidad es mínima y una pequeña función de mapeo local resuelve el problema sin agregar abstracciones innecesarias.
+- Cuando el "adapter" empezaría a contener lógica de negocio: el adapter debe traducir, no decidir reglas del dominio.
+
+## Ventajas y desventajas
+
+### Ventajas
+
+- **Desacopla el dominio de los proveedores:** el cliente depende de una interfaz propia, no de SDKs externos.
+- **Reutiliza código existente:** permite integrar clases incompatibles sin modificarlas.
+- **Aísla la traducción:** los cambios en una API externa se concentran en un solo adapter.
+- **Facilita las pruebas:** puedes reemplazar el adapter por un doble de prueba que implemente el mismo Target.
+
+### Desventajas
+
+- **Agrega más clases:** cada proveedor requiere su propio adapter.
+- **Puede ocultar un mal diseño:** si las interfaces internas están mal definidas, acumular adapters solo parchea el problema.
+- **Añade una capa de indirección:** hay que navegar al adapter para entender cómo se traduce la llamada real.
+
+## Lo que debes recordar
+
+- Adapter traduce una interfaz existente a la interfaz que el cliente espera.
+- El cliente depende del **Target**; el adapter envuelve al **Adaptee**.
+- Es ideal para integrar SDKs, APIs externas o código legado sin contaminar el dominio.
+- Si la lógica de traducción crece demasiado, revisa si el problema real es de modelado de interfaces.
+
+## Referencias
+
+- [Refactoring Guru - Adapter](https://refactoring.guru/es/design-patterns/adapter)
+- [Devtalles - Patrones de Diseño: Soluciones prácticas y eficientes](https://cursos.devtalles.com/courses/patrones-diseno)
