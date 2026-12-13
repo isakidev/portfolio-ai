@@ -1,0 +1,316 @@
+---
+title: "Patrón Bridge"
+description: "Aprende a separar una abstracción de su implementación para que ambas puedan evolucionar sin explosión de clases."
+date: 2026-12-13
+tags: ["patron-de-diseno", "patron-estructural"]
+draft: false
+---
+
+## Introducción
+
+**Bridge** es un patrón de diseño estructural que separa una abstracción de su implementación para que ambas puedan variar de forma independiente.
+
+Su propósito es evitar la explosión de subclases que aparece cuando una clase crece en dos dimensiones a la vez (por ejemplo, tipo de reporte y formato de exportación). En lugar de combinar todo mediante herencia, Bridge conecta ambas dimensiones mediante composición.
+
+## ¿Qué problema resuelve?
+
+Imaginemos un módulo de reportes para un comercio. Tenemos dos tipos de reporte: un resumen semanal y un detalle de ventas por producto. Al principio, ambos se exportan en HTML.
+
+La solución más directa es crear una clase por cada combinación:
+
+```typescript title="reports.ts"
+interface Sale {
+  product: string;
+  quantity: number;
+  total: number;
+}
+
+class WeeklySummaryHtmlReport {
+  constructor(private sales: Sale[]) {}
+
+  generate(): string {
+    const total = this.sales.reduce((sum, sale) => sum + sale.total, 0);
+    return `<h1>Resumen semanal</h1><p>Ventas: ${this.sales.length}</p><p>Total: $${total}</p>`;
+  }
+}
+
+class WeeklySummaryCsvReport {
+  constructor(private sales: Sale[]) {}
+
+  generate(): string {
+    const total = this.sales.reduce((sum, sale) => sum + sale.total, 0);
+    return `reporte,ventas,total\nResumen semanal,${this.sales.length},${total}`;
+  }
+}
+
+class ProductSalesHtmlReport {
+  constructor(private sales: Sale[]) {}
+
+  generate(): string {
+    const rows = this.sales
+      .map(
+        (sale) => `<li>${sale.product}: ${sale.quantity} x $${sale.total}</li>`,
+      )
+      .join("");
+    return `<h1>Ventas por producto</h1><ul>${rows}</ul>`;
+  }
+}
+
+class ProductSalesCsvReport {
+  constructor(private sales: Sale[]) {}
+
+  generate(): string {
+    const header = "producto,cantidad,total";
+    const rows = this.sales.map(
+      (sale) => `${sale.product},${sale.quantity},${sale.total}`,
+    );
+    return [header, ...rows].join("\n");
+  }
+}
+```
+
+El problema aparece cuando el sistema crece. Si mañana se agrega un reporte mensual y un formato JSON, habrá que crear más combinaciones: `MonthlySummaryHtmlReport`, `MonthlySummaryCsvReport`, `MonthlySummaryJsonReport`, etc.
+
+Además, la lógica de cálculo del reporte queda mezclada con la lógica de formato.
+
+**¿Qué ocurre cuando una misma clase necesita variar por más de un motivo al mismo tiempo?**
+
+La jerarquía de herencia se multiplica, se duplica código y cualquier cambio en un formato o en un tipo de reporte impacta en varias clases.
+
+## ¿Cómo funciona Bridge?
+
+Bridge divide el problema en dos jerarquías separadas:
+
+- La **abstracción**, que define la operación de alto nivel (por ejemplo, un reporte).
+- La **implementación**, que define cómo se realiza una parte concreta del trabajo (por ejemplo, exportar a HTML o CSV).
+
+La abstracción contiene una referencia a la implementación. Así, en lugar de heredar todas las combinaciones, se combinan objetos en tiempo de ejecución.
+
+### Flujo de colaboración
+
+1. **Definir:** crear la interfaz de implementación (el trabajo concreto que puede variar).
+2. **Implementar:** crear una clase por cada variante de implementación.
+3. **Crear:** definir la abstracción y guardar una referencia a la implementación.
+4. **Extender:** crear abstracciones refinadas sin tocar los formatos; crear nuevos formatos sin tocar los reportes.
+
+```mermaid
+flowchart TD
+    A["Cliente"] --> B["SalesReport (abstracción)"]
+    B --> C["WeeklySummaryReport"]
+    B --> D["ProductSalesReport"]
+    B -- "usa" --> E["ReportExporter (implementación)"]
+    E --> F["HtmlExporter"]
+    E --> G["CsvExporter"]
+```
+
+## Ejemplo práctico
+
+Vamos a construir el módulo de reportes separando el tipo de reporte del formato de exportación.
+
+El objetivo es poder agregar un nuevo reporte o un nuevo formato sin crear una clase por cada combinación.
+
+### 1. Definir la interfaz de implementación
+
+La implementación define cómo se renderiza un reporte. No sabe qué reporte es, solo recibe datos ya preparados.
+
+```typescript title="report-exporter.ts"
+export interface ReportData {
+  title: string;
+  headers: string[];
+  rows: string[][];
+  summary?: string;
+}
+
+export interface ReportExporter {
+  export(data: ReportData): string;
+}
+```
+
+Este es el "puente" hacia los formatos concretos.
+
+### 2. Implementar los formatos concretos
+
+Cada exportador implementa la interfaz con su propio formato.
+
+```typescript title="html-exporter.ts"
+import { ReportData, ReportExporter } from "./report-exporter";
+
+export class HtmlExporter implements ReportExporter {
+  export(data: ReportData): string {
+    const headerRow = data.headers
+      .map((header) => `<th>${header}</th>`)
+      .join("");
+    const bodyRows = data.rows
+      .map(
+        (row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`,
+      )
+      .join("");
+    const summary = data.summary ? `<p>${data.summary}</p>` : "";
+
+    return [
+      `<h1>${data.title}</h1>`,
+      summary,
+      `<table><thead><tr>${headerRow}</tr></thead><tbody>${bodyRows}</tbody></table>`,
+    ].join("");
+  }
+}
+```
+
+```typescript title="csv-exporter.ts"
+import { ReportData, ReportExporter } from "./report-exporter";
+
+export class CsvExporter implements ReportExporter {
+  export(data: ReportData): string {
+    const lines = [data.headers.join(",")];
+
+    for (const row of data.rows) {
+      lines.push(row.join(","));
+    }
+
+    if (data.summary) {
+      lines.push(`# ${data.summary}`);
+    }
+
+    return lines.join("\n");
+  }
+}
+```
+
+Agregar un `JsonExporter` después sería crear una nueva clase que implemente `ReportExporter`, sin tocar los reportes.
+
+### 3. Crear la abstracción
+
+La abstracción representa un reporte. Guarda una referencia al exportador y delega el renderizado final.
+
+```typescript title="sales-report.ts"
+import { ReportExporter } from "./report-exporter";
+
+export interface Sale {
+  product: string;
+  quantity: number;
+  total: number;
+}
+
+export abstract class SalesReport {
+  constructor(protected exporter: ReportExporter) {}
+
+  abstract generate(sales: Sale[]): string;
+}
+```
+
+`SalesReport` no sabe si el resultado será HTML o CSV; solo sabe que puede pedirle a un `ReportExporter` que exporte datos.
+
+### 4. Crear abstracciones refinadas
+
+Cada tipo de reporte define qué datos prepara, pero delega el formato al exportador.
+
+```typescript title="weekly-summary-report.ts"
+import { Sale, SalesReport } from "./sales-report";
+
+export class WeeklySummaryReport extends SalesReport {
+  generate(sales: Sale[]): string {
+    const totalUnits = sales.reduce((sum, sale) => sum + sale.quantity, 0);
+    const totalAmount = sales.reduce((sum, sale) => sum + sale.total, 0);
+
+    return this.exporter.export({
+      title: "Resumen semanal",
+      headers: ["métrica", "valor"],
+      rows: [
+        ["Ventas registradas", String(sales.length)],
+        ["Unidades vendidas", String(totalUnits)],
+        ["Monto total", `$${totalAmount}`],
+      ],
+      summary: `Total facturado: $${totalAmount}`,
+    });
+  }
+}
+```
+
+```typescript title="product-sales-report.ts"
+import { Sale, SalesReport } from "./sales-report";
+
+export class ProductSalesReport extends SalesReport {
+  generate(sales: Sale[]): string {
+    return this.exporter.export({
+      title: "Ventas por producto",
+      headers: ["producto", "cantidad", "total"],
+      rows: sales.map((sale) => [
+        sale.product,
+        String(sale.quantity),
+        `$${sale.total}`,
+      ]),
+    });
+  }
+}
+```
+
+Los reportes se enfocan en el contenido del negocio. Los exportadores se enfocan en el formato.
+
+### 5. Combinar ambas dimensiones
+
+El cliente decide qué reporte y qué formato usar, combinándolos en tiempo de ejecución.
+
+```typescript title="main.ts"
+import { CsvExporter } from "./csv-exporter";
+import { HtmlExporter } from "./html-exporter";
+import { ProductSalesReport } from "./product-sales-report";
+import { Sale } from "./sales-report";
+import { WeeklySummaryReport } from "./weekly-summary-report";
+
+const sales: Sale[] = [
+  { product: "Teclado mecánico", quantity: 3, total: 240 },
+  { product: "Mouse inalámbrico", quantity: 5, total: 150 },
+  { product: 'Monitor 24"', quantity: 2, total: 600 },
+];
+
+const weeklyHtml = new WeeklySummaryReport(new HtmlExporter());
+console.log(weeklyHtml.generate(sales));
+
+const weeklyCsv = new WeeklySummaryReport(new CsvExporter());
+console.log(weeklyCsv.generate(sales));
+
+const productCsv = new ProductSalesReport(new CsvExporter());
+console.log(productCsv.generate(sales));
+```
+
+Si aparece un `MonthlySummaryReport`, no hay que modificar los exportadores. Si aparece un `JsonExporter`, no hay que modificar los reportes. Las dos dimensiones evolucionan por separado.
+
+## ¿Cuándo utilizarlo?
+
+- Cuando una clase crece en dos dimensiones independientes y la herencia empieza a multiplicar combinaciones.
+- Cuando quieres poder cambiar la implementación en tiempo de ejecución.
+- Cuando necesitas extender abstracciones e implementaciones por separado sin que una jerarquía contamine a la otra.
+- Cuando quieres aislar detalles de plataforma/formato (renderizado, almacenamiento, envío) del comportamiento de alto nivel.
+
+**¿Cuándo no utilizarlo?**
+
+- Cuando solo hay una dimensión de variación y una jerarquía simple es suficiente.
+- Cuando la separación agrega complejidad sin un beneficio real (pocas clases y poca probabilidad de crecimiento).
+- Cuando la abstracción y la implementación no cambian de forma independiente.
+
+## Ventajas y desventajas
+
+### Ventajas
+
+- **Evita la explosión de clases:** combina dimensiones por composición en lugar de heredar cada combinación.
+- **Separa responsabilidades:** la abstracción se enfoca en el dominio y la implementación en el detalle técnico.
+- **Favorece la extensión:** puedes agregar nuevas abstracciones o nuevas implementaciones sin modificar las existentes.
+- **Permite cambiar la implementación:** la referencia puede reemplazarse en tiempo de ejecución.
+
+### Desventajas
+
+- **Aumenta la cantidad de piezas:** introduce más interfaces y clases.
+- **Exige identificar bien las dimensiones:** si la separación está mal elegida, el diseño se vuelve confuso.
+- **Añade indirección:** seguir el flujo requiere pasar de la abstracción a la implementación.
+
+## Lo que debes recordar
+
+- Bridge separa **qué** hace la abstracción de **cómo** lo ejecuta la implementación.
+- La clave es la composición: la abstracción contiene una referencia a la implementación.
+- Úsalo cuando veas crecimiento en dos ejes independientes.
+- No es lo mismo que Adapter: Adapter hace compatibles interfaces existentes; Bridge diseña la separación desde el inicio.
+
+## Referencias
+
+- [Refactoring Guru - Bridge](https://refactoring.guru/es/design-patterns/bridge)
+- [Devtalles - Patrones de Diseño: Soluciones prácticas y eficientes](https://cursos.devtalles.com/courses/patrones-diseno)
