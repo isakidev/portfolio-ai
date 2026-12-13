@@ -1,10 +1,11 @@
 ---
-import SectionHeading from "@components/SectionHeading.astro";
-import { formatDate } from "@/utils/format-date";
-import { getReadingTime } from "@/utils/reading-time";
 import Badge from "@/components/Badge.astro";
 import LinkButton from "@/components/ui/LinkButton.astro";
+import SectionHeading from "@components/SectionHeading.astro";
+
+import { formatDate } from "@/utils/format-date";
 import { getPublishedEntries } from "@/utils/get-published-entries";
+import { getReadingTime } from "@/utils/reading-time";
 
 const blogPosts = await getPublishedEntries("blog");
 
